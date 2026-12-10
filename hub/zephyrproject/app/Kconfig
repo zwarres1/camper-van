@@ -1,0 +1,12 @@
+# Camper-van hub application options
+
+config VAN_TEST_SHELL
+	bool "Camper-van protocol test shell commands ('van ...')"
+	depends on SHELL && NET_SOCKETS
+	help
+	  Adds the 'van' shell command, which injects fake node packets
+	  (HELLO / STATUS) into the hub's own UDP port and prints the node
+	  table. For bench testing without node hardware; leave off in the
+	  van's production build.
+
+source "Kconfig.zephyr"

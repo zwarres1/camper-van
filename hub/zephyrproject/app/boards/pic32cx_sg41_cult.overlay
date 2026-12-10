@@ -13,6 +13,20 @@
     status = "disabled";
 };
 
+/*
+ * SERCOM6 is the only SERCOM that reaches PC05/PC06/PC07 (where the EVE display
+ * is wired), so it is repurposed from I2C to SPI. That removes the board's I2C
+ * bus to the 24MAC402 EEPROMs (PD08/PD09), so those nodes are dropped here and
+ * the GMAC uses a fixed MAC address instead (see &gmac below).
+ */
+/ {
+    aliases {
+        /delete-property/ eeprom-0;
+    };
+};
+/delete-node/ &eeprom;
+/delete-node/ &eeprom_mac;
+
 &sercom6 {
     status = "okay";
     compatible = "microchip,sercom-g1-spi";
@@ -29,11 +43,6 @@
         reg = <0>;
         spi-max-frequency = <11000000>;
     };
-};
-
-/* Disable the Ethernet MAC to prevent it from stealing PB25 (SCK) */
-&gmac {
-    status = "disabled";
 };
 
 /* 2. Define the Power Down (RST) pin so Zephyr can wake the screen */
@@ -72,4 +81,30 @@
         width = <1>;
         height = <1>;
     };
+};
+
+/* --- 10BASE-T1S: EVB-LAN8670-RMII on the RMII PHY header --- */
+
+&gmac {
+    /* MAC EEPROM is unreachable (SERCOM6 is SPI), so use a fixed address.
+     * 0x02 in the first octet = locally administered, unicast.
+     */
+    /delete-property/ nvmem-cells;
+    /delete-property/ nvmem-cell-names;
+    local-mac-address = [02 00 00 00 00 01];
+};
+
+&phy {
+    compatible = "microchip,t1s-phy";
+    reg = <0>;               /* must match the LAN8670 board's PHY address strap */
+
+    /* The hub is the PLCA coordinator (node 0). Every node on the segment
+     * must agree on node-count; each one needs a unique node-id.
+     */
+    plca-enable;
+    plca-node-id = <0>;
+    plca-node-count = <8>;
+    plca-burst-count = <0>;
+    plca-burst-timer = <128>;
+    plca-to-timer = <32>;
 };

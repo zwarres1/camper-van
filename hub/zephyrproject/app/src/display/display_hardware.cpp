@@ -3,10 +3,15 @@
 #include <events.hpp>
 
 #include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
 #include <lvgl.h>
 #include <libs/FT800-FT813/EVE.h>
 
+LOG_MODULE_REGISTER(display_hw, LOG_LEVEL_INF);
+
 static struct gpio_callback eve_int_cb_data;
+/* Set by the EVE ISR; ui_wake_sem is shared with the network thread */
+static atomic_t eve_touch_pending = ATOMIC_INIT(0);
 
 namespace
 {
@@ -54,8 +59,69 @@ namespace
         }
     }
 
+    constexpr int     EVE_INIT_MAX_ATTEMPTS = 3;
+    constexpr int32_t EVE_INIT_RETRY_DELAY_MS = 100;
+    /* Settle time before checking, so a supply sag from the backlight
+     * switching on (the last step of EVE_init) has had time to reset the chip. */
+    constexpr int32_t EVE_SETTLE_MS = 50;
+    constexpr uint8_t EVE_REG_ID_VALUE = 0x7C;
+
+    /*
+     * True only if EVE_init() ran to completion: chip answers (REG_ID), the
+     * coprocessor is out of reset (REG_CPURESET) and the pixel clock was
+     * enabled (REG_PCLK), which is one of the last steps of EVE_init().
+     */
+    bool eve_is_running(uint8_t& reg_id, uint8_t& cpureset, uint8_t& pclk)
+    {
+        reg_id   = EVE_memRead8(REG_ID);
+        cpureset = EVE_memRead8(REG_CPURESET);
+        pclk     = EVE_memRead8(REG_PCLK);
+        return reg_id == EVE_REG_ID_VALUE && (cpureset & 0x07) == 0 && pclk != 0;
+    }
+
+    /*
+     * lv_draw_eve_display_create() does LVGL-side setup (pure software, always
+     * succeeds) and then calls EVE_init() for the hardware, ignoring its result.
+     * EVE_init() is the complete hardware bring-up (PD power-cycle, clocks,
+     * display timing, pixel clock, backlight), so re-running just EVE_init() is a
+     * full retry. Re-calling lv_draw_eve_display_create() would instead create a
+     * second LVGL display. Must run after lv_draw_eve_display_create(), which
+     * stores the parameters EVE_init() reads.
+     */
+    bool ensure_eve_running()
+    {
+        uint8_t reg_id, cpureset, pclk;
+
+        k_msleep(EVE_SETTLE_MS);
+        if (eve_is_running(reg_id, cpureset, pclk)) {
+            LOG_INF("EVE up on first attempt");
+            return true;
+        }
+
+        for (int attempt = 2; attempt <= EVE_INIT_MAX_ATTEMPTS; attempt++) {
+            LOG_WRN("EVE not running (REG_ID=0x%02x CPURESET=0x%02x PCLK=%u), "
+                    "retrying init (%d/%d)",
+                    reg_id, cpureset, pclk, attempt, EVE_INIT_MAX_ATTEMPTS);
+            k_msleep(EVE_INIT_RETRY_DELAY_MS);
+
+            uint8_t ret = EVE_init();   /* also restores the backlight PWM on success */
+            k_msleep(EVE_SETTLE_MS);
+            if (ret == E_OK && eve_is_running(reg_id, cpureset, pclk)) {
+                LOG_INF("EVE up on attempt %d", attempt);
+                return true;
+            }
+            LOG_WRN("EVE_init() returned %u", ret);
+        }
+
+        LOG_ERR("EVE failed to start after %d attempts "
+                "(REG_ID=0x%02x CPURESET=0x%02x PCLK=%u)",
+                EVE_INIT_MAX_ATTEMPTS, reg_id, cpureset, pclk);
+        return false;
+    }
+
     /* The Hardware Interrupt: executes inside the Zephyr ISR context */
     static void eve_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins) {
+        atomic_set(&eve_touch_pending, 1);
         k_sem_give(&ui_wake_sem);
     }
 }
@@ -96,7 +162,8 @@ void DisplayHardware::init(const EveHardware* eve_hw_ptr)
     lv_init();
     lv_tick_set_cb(k_uptime_get_32);
     auto disp = lv_draw_eve_display_create(&params, zephyr_spi_cb, NULL);
-    
+    ensure_eve_running();
+
     lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
     auto touch_indev = lv_draw_eve_touch_create(disp);
     lv_indev_set_mode(touch_indev, LV_INDEV_MODE_EVENT);
@@ -113,4 +180,9 @@ void DisplayHardware::init(const EveHardware* eve_hw_ptr)
 void DisplayHardware::clear_isr()
 {
     lv_draw_eve_memread32(lv_display_get_default(), REG_INT_FLAGS);
+}
+
+bool DisplayHardware::take_touch_pending()
+{
+    return atomic_set(&eve_touch_pending, 0) != 0;
 }
