@@ -8,6 +8,11 @@
     };
 };
 
+/* Port B is disabled in the board DTS; needed for the EVE PD pin (PB01) */
+&portb {
+    status = "okay";
+};
+
 /* Free up SERCOM0 so GMAC can use PB24/PB25/PC25 */
 &sercom0 {
     status = "disabled";
@@ -56,8 +61,10 @@
     gpio_keys {
         compatible = "gpio-keys";
         eve_pd_pin: eve_pd {
-            /* Map the Reset (RST) to PC18 */
-            gpios = <&portc 18 GPIO_ACTIVE_HIGH>;
+            /* EVE PD#/RST on PB01 (J603/EXT2 pin 9). Not PC18: on this board
+             * PC18 also drives the Ethernet PHY header's reset, so toggling the
+             * display's PD reset the LAN8670 and wiped its PLCA/AN1699 config. */
+            gpios = <&portb 1 GPIO_ACTIVE_HIGH>;
         };
         eve_cs_pin: eve_cs {
             /* Map the chips select (CS) to PC16 */

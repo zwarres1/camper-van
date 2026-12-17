@@ -64,6 +64,8 @@ namespace
     /* Settle time before checking, so a supply sag from the backlight
      * switching on (the last step of EVE_init) has had time to reset the chip. */
     constexpr int32_t EVE_SETTLE_MS = 50;
+    /* Pause between rounds of attempts when the EVE won't start at all */
+    constexpr int32_t EVE_REINIT_BACKOFF_MS = 5000;
     constexpr uint8_t EVE_REG_ID_VALUE = 0x7C;
 
     /*
@@ -162,7 +164,18 @@ void DisplayHardware::init(const EveHardware* eve_hw_ptr)
     lv_init();
     lv_tick_set_cb(k_uptime_get_32);
     auto disp = lv_draw_eve_display_create(&params, zephyr_spi_cb, NULL);
-    ensure_eve_running();
+
+    /*
+     * Never continue into LVGL with a dead EVE: the EVE library busy-waits
+     * forever (EVE_execute_cmd) on a chip that doesn't answer, which starves the
+     * shell and logging threads. Keep retrying with a real sleep in between so
+     * the rest of the system (network, shell, logs) keeps running.
+     */
+    while (!ensure_eve_running()) {
+        LOG_ERR("display unavailable; check EVE power and wiring. Retrying in %d ms",
+                EVE_REINIT_BACKOFF_MS);
+        k_msleep(EVE_REINIT_BACKOFF_MS);
+    }
 
     lv_display_set_rotation(disp, LV_DISPLAY_ROTATION_180);
     auto touch_indev = lv_draw_eve_touch_create(disp);
