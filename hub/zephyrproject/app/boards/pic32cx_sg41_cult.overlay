@@ -52,9 +52,14 @@
 };
 
 /*
- * EVE (Riverdi BT81x) control pins. Display wiring on J603/EXT2:
- *   SCK  PC05  pin 5     MOSI/SDI  PC07  pin 6     MISO/SDO  PC06  pin 10
- *   PD#  PB01  pin 9     CS  PC16              INT  PD21
+ * EVE (Riverdi BT81x) display wiring:
+ *   Signal     MCU    Header
+ *   SCK        PC05   J603/EXT2 pin 5
+ *   MOSI/SDI   PC07   J603/EXT2 pin 6
+ *   MISO/SDO   PC06   J603/EXT2 pin 10
+ *   PD#/RST    PB01   J603/EXT2 pin 9   (not PC18, see eve_pd below)
+ *   CS         PC16   mikroBUS CS
+ *   INT        PD21   mikroBUS INT
  */
 / {
     aliases {
