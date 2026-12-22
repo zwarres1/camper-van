@@ -13,7 +13,8 @@
     status = "okay";
 };
 
-/* Free up SERCOM0 so GMAC can use PB24/PB25/PC25 */
+/* SERCOM0 (PB24/PB25/PC25) was the EVE's original SPI bus; it conflicted
+ * during T1S bring-up, so the EVE moved to SERCOM6 and SERCOM0 stays off. */
 &sercom0 {
     status = "disabled";
 };
@@ -50,7 +51,11 @@
     };
 };
 
-/* 2. Define the Power Down (RST) pin so Zephyr can wake the screen */
+/*
+ * EVE (Riverdi BT81x) control pins. Display wiring on J603/EXT2:
+ *   SCK  PC05  pin 5     MOSI/SDI  PC07  pin 6     MISO/SDO  PC06  pin 10
+ *   PD#  PB01  pin 9     CS  PC16              INT  PD21
+ */
 / {
     aliases {
         eve-pd = &eve_pd_pin;
@@ -67,10 +72,11 @@
             gpios = <&portb 1 GPIO_ACTIVE_HIGH>;
         };
         eve_cs_pin: eve_cs {
-            /* Map the chips select (CS) to PC16 */
+            /* Chip select on PC16. Driven by the app (zephyr_spi_cb in
+             * display_hardware.cpp), not by the SPI controller. */
             gpios = <&portc 16 GPIO_ACTIVE_HIGH>;
         };
-            /* Interrupt pin from EVE display to signal new touch on PD21 */
+        /* Interrupt from the EVE (new touch) on PD21 */
         eve_int_pin: eve_int {
             gpios = <&portd 21 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
         };

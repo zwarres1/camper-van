@@ -4,4 +4,5 @@ modules/
 bootloader/
 .venv/
 build/
+build-release/
 .vscode/settings.json

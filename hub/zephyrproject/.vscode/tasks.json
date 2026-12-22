@@ -2,10 +2,11 @@
     "version": "2.0.0",
     "tasks": [
         {
+            // Bench build: prj.conf + debug.conf (shell, debug logs, 'van' test command).
+            // Used by the "Zephyr J-Link Debug" launch config (preLaunchTask).
             "label": "west build",
             "type": "shell",
-            // Source the venv, then run west build targeting your board
-            "command": "source .venv/bin/activate && west build -b pic32cx_sg41_cult",
+            "command": "source .venv/bin/activate && west build -d build -b pic32cx_sg41_cult app -- -DEXTRA_CONF_FILE=debug.conf",
             "options": {
                 "cwd": "${workspaceFolder}"
             },
@@ -13,7 +14,21 @@
                 "kind": "build",
                 "isDefault": true
             },
-            // This tells VS Code not to wait for a background task to finish
+            "isBackground": false,
+            "problemMatcher": [
+                "$gcc"
+            ]
+        },
+        {
+            // Van build: prj.conf only. Separate build dir so the cached
+            // EXTRA_CONF_FILE from the bench build doesn't carry over.
+            "label": "west build (van release)",
+            "type": "shell",
+            "command": "source .venv/bin/activate && west build -d build-release -b pic32cx_sg41_cult app",
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "group": "build",
             "isBackground": false,
             "problemMatcher": [
                 "$gcc"
